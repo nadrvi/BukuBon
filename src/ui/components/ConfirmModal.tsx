@@ -68,7 +68,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           </Button>
         </div>
 
-        <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">
+        <p className="break-words text-sm text-slate-600 leading-relaxed whitespace-pre-line">
           {description}
         </p>
 

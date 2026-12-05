@@ -43,6 +43,10 @@ export function App() {
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(
     null
   );
+  const [activeActionModal, setActiveActionModal] = useState<
+    "record_debt" | "record_payment" | null
+  >(null);
+  const [customerDetailRefreshKey, setCustomerDetailRefreshKey] = useState(0);
   const [portalToken, setPortalToken] = useState<string>("");
 
   // Global Snackbar
@@ -190,6 +194,7 @@ export function App() {
     if (currentView === "customer_detail" && selectedCustomer) {
       return (
         <CustomerDetailScreen
+          key={customerDetailRefreshKey}
           customerId={selectedCustomer.id}
           store={store}
           onBack={() => {
@@ -203,11 +208,11 @@ export function App() {
           }}
           onRecordDebt={(c) => {
             setSelectedCustomer(c);
-            setCurrentView("record_debt");
+            setActiveActionModal("record_debt");
           }}
           onRecordPayment={(c) => {
             setSelectedCustomer(c);
-            setCurrentView("record_payment");
+            setActiveActionModal("record_payment");
           }}
           onOpenPortal={(token) => {
             setPortalToken(token);
@@ -380,6 +385,76 @@ export function App() {
 
         <Snackbar snackbar={snackbar} onClose={() => setSnackbar(null)} />
       </div>
+
+      {activeActionModal && currentView === "customer_detail" && selectedCustomer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              activeActionModal === "record_debt"
+                ? "Catat utang"
+                : "Catat pembayaran"
+            }
+            className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl bg-slate-50 shadow-2xl"
+          >
+            {activeActionModal === "record_debt" ? (
+              <RecordDebtScreen
+                initialCustomer={selectedCustomer}
+                isModal
+                customers={customers}
+                allDebts={allDebts}
+                store={store}
+                onSuccess={async (debt, cust, undoCallback) => {
+                  await loadAppState();
+                  setActiveActionModal(null);
+                  setCustomerDetailRefreshKey((key) => key + 1);
+                  showSnackbar(
+                    `Utang ${formatRupiah(debt.amount)} untuk ${cust.name} berhasil dicatat!`,
+                    "success",
+                    "Batalkan",
+                    async () => {
+                      await undoCallback();
+                      await loadAppState();
+                      setCustomerDetailRefreshKey((key) => key + 1);
+                      showSnackbar("Pencatatan kasbon berhasil dibatalkan (Undo).");
+                    }
+                  );
+                }}
+                onCancel={() => setActiveActionModal(null)}
+              />
+            ) : (
+              <RecordPaymentScreen
+                initialCustomer={selectedCustomer}
+                isModal
+                customers={customers}
+                allDebts={allDebts}
+                store={store}
+                onSuccess={async (payment, remaining, undoCallback) => {
+                  await loadAppState();
+                  setActiveActionModal(null);
+                  setCustomerDetailRefreshKey((key) => key + 1);
+                  const isLunas = remaining === 0;
+                  showSnackbar(
+                    isLunas
+                      ? `Pembayaran ${formatRupiah(payment.amount)} berhasil! Pelanggan telah LUNAS.`
+                      : `Pembayaran ${formatRupiah(payment.amount)} berhasil dicatat (Sisa ${formatRupiah(remaining)}).`,
+                    "success",
+                    "Batalkan",
+                    async () => {
+                      await undoCallback();
+                      await loadAppState();
+                      setCustomerDetailRefreshKey((key) => key + 1);
+                      showSnackbar("Pembayaran berhasil dibatalkan (Undo).");
+                    }
+                  );
+                }}
+                onCancel={() => setActiveActionModal(null)}
+              />
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

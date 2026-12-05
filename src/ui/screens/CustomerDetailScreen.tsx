@@ -76,11 +76,14 @@ export const CustomerDetailScreen: React.FC<CustomerDetailScreenProps> = ({
   // Photo viewer modal
   const [viewingPhoto, setViewingPhoto] = useState<string | null>(null);
 
-  // Manual WhatsApp Tagih confirmation modal state
-  const [showTagihConfirm, setShowTagihConfirm] = useState(false);
+  // Manual WhatsApp Tagih modal state
+  const [tagihModalStage, setTagihModalStage] = useState<
+    'preview' | 'confirm_sent' | null
+  >(null);
   const [pendingTagihData, setPendingTagihData] = useState<{
     oldestDebtId: string;
     tone: ReminderTone;
+    message: string;
   } | null>(null);
 
   const loadData = async () => {
@@ -119,8 +122,8 @@ export const CustomerDetailScreen: React.FC<CustomerDetailScreenProps> = ({
   const overallStatus = getCustomerOverallStatus(debts);
   const effectiveLimit = customer.creditLimit || store.defaultCreditLimit;
 
-  // Handle Tagih (WhatsApp manual send)
-  const handleTagih = async () => {
+  // Prepare the reminder before opening WhatsApp so the user can review it.
+  const handleTagih = () => {
     if (!customer.whatsapp) {
       onShowSnackbar('Pelanggan ini belum memiliki nomor WhatsApp', 'error');
       return;
@@ -142,28 +145,51 @@ export const CustomerDetailScreen: React.FC<CustomerDetailScreenProps> = ({
       portalLink,
     });
 
-    const url = buildWhatsAppChatUrl(customer.whatsapp, message);
-    window.open(url, '_blank');
-
-    // Find oldest active debt to associate
     const oldestDebt = activeDebts.find(d => d.remaining > 0);
-    if (oldestDebt) {
-      setPendingTagihData({ oldestDebtId: oldestDebt.id, tone });
-      setShowTagihConfirm(true);
+    if (!oldestDebt) {
+      onShowSnackbar('Tidak ada utang aktif untuk ditagih', 'error');
+      return;
     }
+
+    setPendingTagihData({ oldestDebtId: oldestDebt.id, tone, message });
+    setTagihModalStage('preview');
+  };
+
+  const handleOpenTagihWhatsApp = () => {
+    if (!pendingTagihData || !customer.whatsapp) {
+      onShowSnackbar('Data tagihan tidak tersedia. Silakan coba lagi.', 'error');
+      setTagihModalStage(null);
+      setPendingTagihData(null);
+      return;
+    }
+
+    const url = buildWhatsAppChatUrl(customer.whatsapp, pendingTagihData.message);
+    if (!window.open(url, '_blank')) {
+      onShowSnackbar('WhatsApp tidak dapat dibuka. Periksa izin pop-up browser.', 'error');
+      return;
+    }
+
+    setTagihModalStage('confirm_sent');
   };
 
   const handleConfirmTagihSent = async () => {
     if (pendingTagihData && customer) {
-      await reminderRepository.logManualReminder(
-        pendingTagihData.oldestDebtId,
-        customer.id,
-        pendingTagihData.tone,
-        `Tagih manual dikirim ke ${customer.whatsapp}`
-      );
-      setShowTagihConfirm(false);
-      setPendingTagihData(null);
-      onShowSnackbar('Riwayat penagihan berhasil dicatat!');
+      try {
+        await reminderRepository.logManualReminder(
+          pendingTagihData.oldestDebtId,
+          customer.id,
+          pendingTagihData.tone,
+          `Tagih manual dikirim ke ${customer.whatsapp}`
+        );
+        setTagihModalStage(null);
+        setPendingTagihData(null);
+        onShowSnackbar('Riwayat penagihan berhasil dicatat!');
+      } catch (err: unknown) {
+        onShowSnackbar(
+          err instanceof Error ? err.message : 'Gagal mencatat riwayat penagihan',
+          'error'
+        );
+      }
     }
   };
 
@@ -258,48 +284,47 @@ export const CustomerDetailScreen: React.FC<CustomerDetailScreenProps> = ({
             </div>
           )}
 
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => onRecordDebt(customer)}
+              className="h-9 gap-1.5 rounded-lg px-2.5 text-[11px] font-semibold text-white shadow-xs transition-all hover:bg-emerald-700 active:scale-95"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Utang</span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => onRecordPayment(customer)}
+              disabled={currentBalance <= 0}
+              className="h-9 gap-1.5 rounded-lg bg-teal-600 px-2.5 text-[11px] font-semibold text-white shadow-xs transition-all hover:bg-teal-700 active:scale-95 disabled:opacity-40"
+            >
+              <CreditCard className="h-3.5 w-3.5" />
+              <span>Bayar</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleTagih}
+              disabled={currentBalance <= 0 || !customer.whatsapp || customer.optOut}
+              className="h-9 gap-1.5 rounded-lg border-emerald-200 bg-emerald-50 px-2.5 text-[11px] font-semibold text-emerald-800 shadow-xs transition-all hover:bg-emerald-100 active:scale-95 disabled:opacity-40"
+            >
+              <Send className="h-3.5 w-3.5 text-emerald-600" />
+              <span>Tagih WA</span>
+            </Button>
+          </div>
+
           {customer.notes && (
             <p className="text-xs text-slate-500 italic bg-slate-50 p-2.5 rounded-xl border border-slate-100">
               "{customer.notes}"
             </p>
           )}
         </Card>
-
-        {/* Action Buttons: Catat Utang, Bayar, Tagih */}
-        <div className="grid grid-cols-3 gap-2">
-          <Button
-            type="button"
-            size="lg"
-            onClick={() => onRecordDebt(customer)}
-            className="h-auto min-h-[64px] flex-col rounded-xl px-2 py-3 text-white shadow-xs transition-all hover:bg-emerald-700 active:scale-95"
-          >
-            <Plus className="w-5 h-5 mb-1" />
-            <span className="text-xs font-bold leading-tight">+ Utang</span>
-          </Button>
-
-          <Button
-            type="button"
-            size="lg"
-            onClick={() => onRecordPayment(customer)}
-            disabled={currentBalance <= 0}
-            className="h-auto min-h-[64px] flex-col rounded-xl bg-teal-600 px-2 py-3 text-white shadow-xs transition-all hover:bg-teal-700 active:scale-95 disabled:opacity-40"
-          >
-            <CreditCard className="w-5 h-5 mb-1" />
-            <span className="text-xs font-bold leading-tight">Bayar</span>
-          </Button>
-
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            onClick={handleTagih}
-            disabled={currentBalance <= 0 || !customer.whatsapp || customer.optOut}
-            className="h-auto min-h-[64px] flex-col rounded-xl border-emerald-200 bg-emerald-50 px-2 py-3 text-emerald-800 shadow-xs transition-all hover:bg-emerald-100 active:scale-95 disabled:opacity-40"
-          >
-            <Send className="w-5 h-5 mb-1 text-emerald-600" />
-            <span className="text-xs font-bold leading-tight">Tagih WA</span>
-          </Button>
-        </div>
 
         {/* Portal Link Box */}
         <div className="bg-slate-100/80 p-3.5 rounded-2xl border border-slate-200/80 space-y-2">
@@ -577,17 +602,31 @@ export const CustomerDetailScreen: React.FC<CustomerDetailScreenProps> = ({
         onCancel={() => setVoidModalState(prev => ({ ...prev, isOpen: false }))}
       />
 
-      {/* Manual Tagih WA Confirmation Modal */}
+      {/* Manual Tagih WA Modal */}
       <ConfirmModal
-        isOpen={showTagihConfirm}
-        title="Catat Riwayat Tagihan?"
-        description={`Aplikasi WhatsApp telah dibuka untuk menagih ${customer?.name}.\n\nApakah pesan tagihan sudah Anda kirimkan ke pelanggan?`}
-        confirmLabel="Ya, Sudah Terkirim"
-        cancelLabel="Belum Terkirim"
+        isOpen={tagihModalStage !== null}
+        title={
+          tagihModalStage === 'confirm_sent'
+            ? 'Catat Riwayat Tagihan?'
+            : 'Kirim Tagihan via WhatsApp'
+        }
+        description={
+          tagihModalStage === 'confirm_sent'
+            ? `WhatsApp telah dibuka untuk menagih ${customer.name}.\n\nApakah pesan tagihan sudah Anda kirimkan ke pelanggan?`
+            : `Periksa pesan tagihan untuk ${customer.name} sebelum dikirim:\n\n${pendingTagihData?.message || ''}`
+        }
+        confirmLabel={
+          tagihModalStage === 'confirm_sent' ? 'Ya, Sudah Terkirim' : 'Buka WhatsApp'
+        }
+        cancelLabel={tagihModalStage === 'confirm_sent' ? 'Belum Terkirim' : 'Batal'}
         isDangerous={false}
-        onConfirm={handleConfirmTagihSent}
+        onConfirm={
+          tagihModalStage === 'confirm_sent'
+            ? handleConfirmTagihSent
+            : handleOpenTagihWhatsApp
+        }
         onCancel={() => {
-          setShowTagihConfirm(false);
+          setTagihModalStage(null);
           setPendingTagihData(null);
         }}
       />

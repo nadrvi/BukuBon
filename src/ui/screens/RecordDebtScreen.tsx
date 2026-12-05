@@ -31,6 +31,7 @@ import {
 
 interface RecordDebtScreenProps {
   initialCustomer?: Customer | null;
+  isModal?: boolean;
   customers: Customer[];
   allDebts: DebtEntry[];
   store: Store;
@@ -40,6 +41,7 @@ interface RecordDebtScreenProps {
 
 export const RecordDebtScreen: React.FC<RecordDebtScreenProps> = ({
   initialCustomer,
+  isModal = false,
   customers,
   allDebts,
   store,
@@ -206,7 +208,7 @@ export const RecordDebtScreen: React.FC<RecordDebtScreenProps> = ({
         onBack={onCancel}
       />
 
-      <div className="p-4 md:p-6 pb-36 lg:pb-6 space-y-4 max-w-md md:max-w-xl mx-auto w-full flex-1">
+      <div className={`p-4 md:p-6 ${isModal ? 'pb-6' : 'pb-36 lg:pb-6'} space-y-4 max-w-md md:max-w-xl mx-auto w-full flex-1`}>
         <div className="space-y-4 animate-fade-in">
           {error && (
             <InlineError message={error} onDismiss={() => setError('')} />
